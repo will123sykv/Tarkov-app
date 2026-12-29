@@ -2753,6 +2753,133 @@ button.link.small {
   inset: 0;
 }
 
+/* The map in 3D: its canvas, the pins over it (each hung from a spot with no size) and its tools. */
+.map-mode {
+  margin-top: 8px;
+}
+
+.map3d-host,
+.map3d-pins,
+.map3d-loading {
+  position: absolute !important;
+  inset: 0;
+}
+
+.map3d-host {
+  overflow: hidden;
+  outline: 0;
+  touch-action: none;
+}
+
+.map3d.placing .map3d-host {
+  cursor: crosshair;
+}
+
+.map3d-host > canvas {
+  display: block;
+}
+
+.map3d-pins {
+  pointer-events: none;
+}
+
+.map3d-mark {
+  width: 0;
+  height: 0;
+}
+
+.map3d-mark > :not(.map-place) {
+  pointer-events: auto;
+}
+
+.map3d-mark:hover {
+  z-index: 100000 !important;
+}
+
+.map3d-loading {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.map3d-tools {
+  position: absolute;
+  z-index: 1000;
+  top: 12px;
+  left: 12px;
+  display: grid;
+  gap: 8px;
+  width: 230px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+.map3d-tools .mini-toggle button {
+  padding: 5px 4px;
+  white-space: nowrap;
+}
+
+.map3d-tools select {
+  width: 100%;
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.map3d-tools .hint {
+  margin: 0;
+}
+
+.map3d-matches {
+  margin: -4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map3d-matches button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.map3d-matches button:hover {
+  background: var(--panel);
+}
+
+.map3d-matches img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.map3d-note {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.map3d-note i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
 .leaflet-container {
   background: #0b0d0f;
   font: inherit;

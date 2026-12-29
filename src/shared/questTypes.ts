@@ -495,6 +495,15 @@ export interface MapLabel {
   top: number | null
 }
 
+/** A floor above or below the ground one, as tarkov.dev has it. */
+export interface MapFloor {
+  name: string
+  /** Its group in the map's SVG, when it's drawn there. */
+  svgLayer: string | null
+  /** The heights (game y) it covers, in the buildings at `areas` ([xMin, zMin, xMax, zMax]; null: everywhere). */
+  extents: { bottom: number; top: number; areas: [number, number, number, number][] | null }[]
+}
+
 /** One of tarkov.dev's interactive map projections (src/data/maps.json, MIT). */
 export interface MapConfig {
   key: string
@@ -512,6 +521,7 @@ export interface MapConfig {
   svgLayer: string | null
   /** SVG groups of other floors, hidden so only the ground level shows. */
   otherLayers: string[]
+  floors: MapFloor[]
   labels: MapLabel[]
   author: string
   authorLink: string

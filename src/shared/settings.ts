@@ -91,7 +91,8 @@ export const DEFAULT_SETTINGS: Settings = {
     favouritesOpen: true,
     highlighted: [],
     hiddenQuests: [],
-    killsOpen: true
+    killsOpen: true,
+    view3d: false
   },
   hideout: {
     scope: 'all',
@@ -193,6 +194,7 @@ function sanitizeMaps(raw: unknown): MapSettings {
     faction: r.faction === 'scav' ? 'scav' : 'pmc',
     favouritesOpen: r.favouritesOpen !== false,
     killsOpen: r.killsOpen !== false,
+    view3d: r.view3d === true,
     highlighted: Array.isArray(r.highlighted)
       ? [
           ...new Set(

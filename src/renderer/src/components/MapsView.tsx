@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   blockedByKeys,
   EMPTY_KEYS,
@@ -43,11 +43,20 @@ import LoadError from './LoadError'
 import FavouritesPanel from './FavouritesPanel'
 import KillBanner from './KillBanner'
 import MapReminder, { hasReminder, type RaidReminder } from './MapReminder'
-import MapCanvas, { MARKER_COLORS, type FindAreaMark, type KeyMarks, type MapLayers } from './MapCanvas'
+import MapCanvas, {
+  MARKER_COLORS,
+  type FindAreaMark,
+  type KeyMarks,
+  type MapContents,
+  type MapLayers
+} from './MapCanvas'
 import QuestDetail from './QuestDetail'
 import QuestKindSwitch from './QuestKindSwitch'
 import SettingsLink from './SettingsLink'
 import Sidebar, { SidebarSection } from './Sidebar'
+
+// three.js only loads for those who look at a map in 3D.
+const MapCanvas3D = lazy(() => import('./MapCanvas3D'))
 
 const SCOPES: { id: MapSettings['questScope']; label: string }[] = [
   { id: 'active', label: 'Active' },
@@ -709,6 +718,26 @@ export default function MapsView({
   }, [shown])
   const hiddenHere = questsHere.filter((q) => hiddenQuests.has(q.marker.quest.id)).length
 
+  const contents: MapContents = {
+    maps,
+    labels: config?.labels ?? NO_LABELS,
+    objectives,
+    owned,
+    layers,
+    faction: m.faction,
+    itemName,
+    focus,
+    selectedQuest,
+    onSelectQuest,
+    onTick,
+    keyMarks,
+    findAreas,
+    placing: placing !== null,
+    onPlace,
+    onCancelPlace: cancelPlace,
+    exits
+  }
+
   return (
     <div className={`maps ${selected && dataset ? 'with-detail' : ''}`}>
       <Sidebar view="maps">
@@ -721,6 +750,19 @@ export default function MapsView({
             ))}
             {!choices.length && <option value={m.mapKey}>Loading maps…</option>}
           </select>
+          <div className="mini-toggle wide map-mode" role="radiogroup" aria-label="Map view">
+            {[false, true].map((view3d) => (
+              <button
+                key={String(view3d)}
+                role="radio"
+                aria-checked={m.view3d === view3d}
+                className={m.view3d === view3d ? 'active' : ''}
+                onClick={() => set({ view3d })}
+              >
+                {view3d ? '3D' : '2D'}
+              </button>
+            ))}
+          </div>
         </SidebarSection>
         <SidebarSection title="Quest objectives">
           <div className="mini-toggle wide" role="radiogroup" aria-label="Quest objectives">
@@ -945,26 +987,37 @@ export default function MapsView({
           )}
         </SidebarSection>
         <StorySteps steps={storySteps} mapKey={m.mapKey} placing={placing} />
-        {poster && (
+        {m.view3d && config?.svgPath ? (
           <p className="hint credit">
-            Map by{' '}
-            <a href={poster.authorLink} target="_blank" rel="noreferrer">
-              {poster.author}
+            3D map drawn from the vector map by{' '}
+            <a href={config.authorLink} target="_blank" rel="noreferrer">
+              {config.author}
             </a>{' '}
-            ({poster.version})
-            {poster.provider === 'db4tarkov' ? (
-              <>
-                , as shown on{' '}
-                <a href="https://db4tarkov.com/map" target="_blank" rel="noreferrer">
-                  db4tarkov.com
-                </a>
-              </>
-            ) : poster.provider === 'wiki' ? (
-              ', from the Escape from Tarkov Wiki'
-            ) : null}
-            , {poster.license ?? 'CC BY-NC-SA 4.0'}. Place names, extracts and spawns from tarkov.dev; markers
-            are placed on the floor they&rsquo;re on.
+            for tarkov.dev, CC BY-NC-SA 4.0. The ground&rsquo;s shape and the buildings&rsquo; heights are
+            worked out from where tarkov.dev places loot and spawns, so they&rsquo;re approximate.
           </p>
+        ) : (
+          poster && (
+            <p className="hint credit">
+              Map by{' '}
+              <a href={poster.authorLink} target="_blank" rel="noreferrer">
+                {poster.author}
+              </a>{' '}
+              ({poster.version})
+              {poster.provider === 'db4tarkov' ? (
+                <>
+                  , as shown on{' '}
+                  <a href="https://db4tarkov.com/map" target="_blank" rel="noreferrer">
+                    db4tarkov.com
+                  </a>
+                </>
+              ) : poster.provider === 'wiki' ? (
+                ', from the Escape from Tarkov Wiki'
+              ) : null}
+              , {poster.license ?? 'CC BY-NC-SA 4.0'}. Place names, extracts and spawns from tarkov.dev;
+              markers are placed on the floor they&rsquo;re on.
+            </p>
+          )
         )}
       </Sidebar>
       <div className="map-column">
@@ -996,26 +1049,19 @@ export default function MapsView({
             </div>
           )}
           {projection && maps.length ? (
-            <MapCanvas
-              projection={projection}
-              maps={maps}
-              labels={config?.labels ?? NO_LABELS}
-              objectives={objectives}
-              owned={owned}
-              layers={layers}
-              faction={m.faction}
-              itemName={itemName}
-              focus={focus}
-              selectedQuest={selectedQuest}
-              onSelectQuest={onSelectQuest}
-              onTick={onTick}
-              keyMarks={keyMarks}
-              findAreas={findAreas}
-              placing={placing !== null}
-              onPlace={onPlace}
-              onCancelPlace={cancelPlace}
-              exits={exits}
-            />
+            m.view3d && config ? (
+              <Suspense fallback={<div className="empty">Loading the 3D view…</div>}>
+                <MapCanvas3D
+                  {...contents}
+                  config={config}
+                  poster={poster}
+                  items={items}
+                  findInfo={findInfo}
+                />
+              </Suspense>
+            ) : (
+              <MapCanvas {...contents} projection={projection} />
+            )
           ) : (
             <div className="empty">
               <p>

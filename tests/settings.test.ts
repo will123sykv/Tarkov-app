@@ -211,6 +211,9 @@ describe('sanitizeSettings', () => {
     // The kill banner over the map (since 1.33.0): open unless folded.
     expect(sanitizeSettings({ maps: {} }).maps.killsOpen).toBe(true)
     expect(sanitizeSettings({ maps: { killsOpen: false } }).maps.killsOpen).toBe(false)
+    // The 3D maps (since 1.74.0): 2D unless switched.
+    expect(sanitizeSettings({ maps: {} }).maps.view3d).toBe(false)
+    expect(sanitizeSettings({ maps: { view3d: true } }).maps.view3d).toBe(true)
     // Items shown on the map: ids only, each once, at most 20.
     expect(
       sanitizeSettings({

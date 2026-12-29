@@ -57,8 +57,8 @@ export interface MapLayers {
   snipers: boolean
 }
 
-interface Props {
-  projection: MapProjection
+/** What a map shows, in 2D or 3D. */
+export interface MapContents {
   /** The map and its alternate versions (e.g. Night Factory) share one image. */
   maps: GameMap[]
   /** Place names. */
@@ -87,6 +87,10 @@ interface Props {
   exits?: WikiMapExits | null
 }
 
+interface Props extends MapContents {
+  projection: MapProjection
+}
+
 export const MARKER_COLORS = {
   quest: '#e2c985',
   questOther: '#aebdcc',
@@ -94,7 +98,7 @@ export const MARKER_COLORS = {
 }
 
 /** A pin's tooltip: the quest, its trader, what to do there, and the keys it takes (and which are missing). */
-function pinTooltip(
+export function pinTooltip(
   pin: QuestPin,
   itemName: (id: string) => string | undefined,
   owned: ReadonlySet<string> | null
@@ -119,7 +123,7 @@ function pinTooltip(
 }
 
 /** An extract or transit clicked on: what's known about it. */
-interface OpenExit {
+export interface OpenExit {
   name: string
   /** What it is and costs, from tarkov.dev ("Vehicle extract: 5,000 ₽"). */
   summary: string
@@ -129,7 +133,7 @@ interface OpenExit {
 const FACTION_WORDS: Record<string, string> = { All: 'PMCs and scavs', PMC: 'PMCs', Scav: 'scavs' }
 
 /** What a click on an extract or transit shows, in the map's corner until closed. */
-function ExitCard({ exit, onClose }: { exit: OpenExit; onClose: () => void }): React.JSX.Element {
+export function ExitCard({ exit, onClose }: { exit: OpenExit; onClose: () => void }): React.JSX.Element {
   const { wiki } = exit
   return (
     <aside className="exit-card" aria-label={`${exit.name}: what it needs`}>
@@ -177,7 +181,7 @@ function ExitCard({ exit, onClose }: { exit: OpenExit; onClose: () => void }): R
 }
 
 /** Tooltip content as a DOM node, so names from the data are never parsed as HTML. */
-function label(title: string, detail?: string | string[]): HTMLElement {
+export function label(title: string, detail?: string | string[]): HTMLElement {
   const el = document.createElement('div')
   const strong = document.createElement('strong')
   strong.textContent = title
@@ -190,6 +194,31 @@ function label(title: string, detail?: string | string[]): HTMLElement {
   return el
 }
 
+type LockMark = KeyMarks['locks'][number]
+
+export const lockElement = (l: LockMark): HTMLElement =>
+  badgeElement(
+    'lock',
+    `${l.focused ? 'focused' : l.have ? 'have' : ''}${l.keycard ? ` keycard keycard-${l.keycard}` : ''}`
+  )
+
+export const lockTooltip = (l: LockMark): HTMLElement =>
+  label(
+    `${l.kind === 'trunk' ? 'Locked container' : 'Locked door'}${l.keycard ? ` (${keycardName(l.keycard)})` : ''}`,
+    [
+      `Opens with the ${l.name}`,
+      l.yours ? 'Your key: loot behind it' : l.have ? 'You have the key' : "You don't have the key",
+      ...(l.friends.length ? [`${l.friends.join(', ')} ${l.friends.length === 1 ? 'has' : 'have'} it`] : [])
+    ]
+  )
+
+export const keySpawnTooltip = (sp: KeyMarks['spawns'][number]): HTMLElement =>
+  label(`${sp.names.join(', ')} can spawn here`, [
+    sp.items <= sp.names.length
+      ? 'A spot only keys spawn at'
+      : `Loose loot: one of ${sp.items} items that can spawn here`
+  ])
+
 /** An HTML marker whose element's bottom centre sits on the spot. */
 function htmlMarker(at: L.LatLngTuple, el: HTMLElement, options: L.MarkerOptions = {}): L.Marker {
   return L.marker(at, {
@@ -201,7 +230,7 @@ function htmlMarker(at: L.LatLngTuple, el: HTMLElement, options: L.MarkerOptions
 
 const NO_AREAS: readonly FindAreaMark[] = []
 /** How long a click on a quest waits to open it, for a double-click to tick it off instead. */
-const SELECT_DELAY_MS = 250
+export const SELECT_DELAY_MS = 250
 
 /** An area's tooltip: the items shown that turn up there (this one first), with their icons. */
 function findTooltip(mark: FindAreaMark, all: readonly FindAreaMark[]): HTMLElement {
@@ -410,29 +439,12 @@ export default function MapCanvas({
     }
     if (keyMarks) {
       for (const l of keyMarks.locks.filter((l) => shown(l.position))) {
-        const what = `${l.kind === 'trunk' ? 'Locked container' : 'Locked door'}${l.keycard ? ` (${keycardName(l.keycard)})` : ''}`
         add(
           l.focused ? 'key:focus' : 'key:other',
-          htmlMarker(
-            at(l.position),
-            badgeElement(
-              'lock',
-              `${l.focused ? 'focused' : l.have ? 'have' : ''}${l.keycard ? ` keycard keycard-${l.keycard}` : ''}`
-            ),
-            {
-              riseOnHover: true,
-              zIndexOffset: l.focused ? 500 : 0
-            }
-          ).bindTooltip(
-            label(what, [
-              `Opens with the ${l.name}`,
-              l.yours ? 'Your key: loot behind it' : l.have ? 'You have the key' : "You don't have the key",
-              ...(l.friends.length
-                ? [`${l.friends.join(', ')} ${l.friends.length === 1 ? 'has' : 'have'} it`]
-                : [])
-            ]),
-            { direction: 'top', offset: [0, -14] }
-          )
+          htmlMarker(at(l.position), lockElement(l), {
+            riseOnHover: true,
+            zIndexOffset: l.focused ? 500 : 0
+          }).bindTooltip(lockTooltip(l), { direction: 'top', offset: [0, -14] })
         )
       }
       for (const sp of keyMarks.spawns.filter((sp) => shown(sp.position))) {
@@ -441,14 +453,7 @@ export default function MapCanvas({
           htmlMarker(at(sp.position), badgeElement('key', sp.focused ? 'focused' : ''), {
             riseOnHover: true,
             zIndexOffset: sp.focused ? 400 : 0
-          }).bindTooltip(
-            label(`${sp.names.join(', ')} can spawn here`, [
-              sp.items <= sp.names.length
-                ? 'A spot only keys spawn at'
-                : `Loose loot: one of ${sp.items} items that can spawn here`
-            ]),
-            { direction: 'top', offset: [0, -14] }
-          )
+          }).bindTooltip(keySpawnTooltip(sp), { direction: 'top', offset: [0, -14] })
         )
       }
     }

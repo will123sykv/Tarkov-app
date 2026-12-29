@@ -352,6 +352,8 @@ export interface MapSettings {
   killsOpen: boolean
   /** Quests taken off the map to focus on the others, by id, until shown again (since 1.41.0). */
   hiddenQuests: string[]
+  /** The map is shown in 3D (since 1.74.0). */
+  view3d: boolean
 }
 
 export interface TrendSettings {

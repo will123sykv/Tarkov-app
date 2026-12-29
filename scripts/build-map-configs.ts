@@ -8,7 +8,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import type { MapConfig, MapLabel } from '../src/shared/questTypes'
+import type { MapConfig, MapFloor, MapLabel } from '../src/shared/questTypes'
 
 const SOURCE = 'https://raw.githubusercontent.com/the-hideout/tarkov-dev/main/src/data/maps.json'
 const OUT = resolve('src/renderer/src/data/mapConfigs.json')
@@ -40,6 +40,25 @@ function labels(value: unknown): MapLabel[] {
   return result
 }
 
+/** The floors above and below the ground one, for the 3D maps: the heights, and in which buildings. */
+function floors(value: unknown): MapFloor[] {
+  return (Array.isArray(value) ? (value as Raw[]) : []).map((layer) => ({
+    name: String(layer.name),
+    svgLayer: typeof layer.svgLayer === 'string' ? layer.svgLayer : null,
+    extents: (layer.extents as { height: [number, number]; bounds?: [number, number][][] }[]).map((e) => ({
+      bottom: e.height[0],
+      top: e.height[1],
+      areas:
+        e.bounds?.map(([[x0, z0], [x1, z1]]) => [
+          Math.min(x0, x1),
+          Math.min(z0, z1),
+          Math.max(x0, x1),
+          Math.max(z0, z1)
+        ]) ?? null
+    }))
+  })) as MapFloor[]
+}
+
 async function main(): Promise<void> {
   const groups = (await (await fetch(SOURCE)).json()) as { normalizedName: string; maps: Raw[] }[]
   const configs: MapConfig[] = []
@@ -63,6 +82,7 @@ async function main(): Promise<void> {
       otherLayers: (Array.isArray(map.layers) ? (map.layers as Raw[]) : [])
         .map((l) => l.svgLayer)
         .filter((l): l is string => typeof l === 'string'),
+      floors: floors(map.layers),
       labels: labels(map.labels),
       author: String(map.author ?? 'tarkov.dev'),
       authorLink: String(map.authorLink ?? 'https://tarkov.dev')

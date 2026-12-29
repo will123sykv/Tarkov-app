@@ -16,9 +16,8 @@ const NETWORK = /net::|ERR_|Failed to fetch|Failed to load resource|NetworkError
 
 const app = await electron.launch({
   executablePath: electronPath,
-  args: ['--no-sandbox', root],
-  // The profile goes in XDG_CONFIG_HOME on Linux; APPDATA on Windows.
-  env: { ...process.env, XDG_CONFIG_HOME: profile, APPDATA: profile },
+  // The switch, not APPDATA: Windows ignores that and the test would use the player's own profile.
+  args: ['--no-sandbox', `--user-data-dir=${profile}`, root],
   timeout: 60_000
 })
 let step = 'starting'
