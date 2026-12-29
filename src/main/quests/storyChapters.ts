@@ -1,4 +1,5 @@
 import type { StoryChapter, StoryObjective } from '../../shared/questTypes'
+import { gameQuestId } from '../../shared/storyIds'
 import type { FetchFn } from '../pricing/http'
 import { imageInfo, plainText, WIKI_PAGE, wikiApi } from './questGuide'
 
@@ -333,12 +334,13 @@ const pageUrl = (title: string): string => `${WIKI_PAGE}${encodeURIComponent(tit
 /**
  * Every story chapter with its steps. `questIds` names tarkov.dev's quests it doesn't list (by id),
  * which is where the chapters' own ids come from, so the game's logs can tick them off; `maps` are
- * the maps the steps can be on.
+ * the maps the steps can be on. A chapter whose page can't be read stays as it was in `previous`.
  */
 export async function fetchStoryChapters(
   fetchFn: FetchFn,
   questIds: Record<string, string>,
-  maps: readonly StoryMap[] = []
+  maps: readonly StoryMap[] = [],
+  previous: readonly StoryChapter[] = []
 ): Promise<StoryChapter[]> {
   const wikitext = async (page: string): Promise<string> => {
     const body = await wikiApi(fetchFn, { action: 'parse', page, prop: 'wikitext', redirects: '1' })
@@ -350,11 +352,16 @@ export async function fetchStoryChapters(
   const idByName = new Map(Object.entries(questIds).map(([id, name]) => [name.toLowerCase(), id]))
   const chapters: (StoryChapter & { banner: string | null })[] = []
   for (const { title, name } of list) {
-    const text = await wikitext(title).catch(() => '')
+    const text = await wikitext(title).catch(() => null)
+    if (text === null) {
+      const kept = previous.find((c) => c.name === name)
+      if (kept) chapters.push({ ...kept, banner: null })
+      continue
+    }
     const objectives = parseObjectives(text, maps)
     if (!objectives.length) continue
     chapters.push({
-      id: idByName.get(name.toLowerCase()) ?? `story-${slug(name)}`,
+      id: idByName.get(name.toLowerCase()) ?? gameQuestId(`story-${slug(name)}`),
       name,
       wikiLink: pageUrl(title),
       description: parseDescription(text),
@@ -373,7 +380,8 @@ export async function fetchStoryChapters(
   return chapters
     .map(({ banner, ...chapter }) => ({
       ...chapter,
-      imageLink: (banner && pictures.get(banner.charAt(0).toUpperCase() + banner.slice(1))?.thumb) ?? null
+      imageLink:
+        (banner && pictures.get(banner.charAt(0).toUpperCase() + banner.slice(1))?.thumb) ?? chapter.imageLink
     }))
     .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
 }

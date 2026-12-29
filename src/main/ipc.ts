@@ -145,24 +145,14 @@ export function registerIpc(deps: {
     deps
 
   ipcMain.handle(IPC.settingsGet, () => settings.getPublic())
-  ipcMain.handle(IPC.settingsUpdate, async (_e, patch: SettingsPatch) => {
-    const { previous, current } = await settings.update(patch ?? {})
-    deps.onSettingsChanged?.(previous, current)
-    if (
-      previous.gameMode !== current.gameMode ||
-      previous.refreshIntervalMin !== current.refreshIntervalMin
-    ) {
-      prices.reschedule()
-    }
-    return current
-  })
-
-  const applySettings = async (patch: SettingsPatch): Promise<void> => {
+  const applySettings = async (patch: SettingsPatch) => {
     const { previous, current } = await settings.update(patch)
     deps.onSettingsChanged?.(previous, current)
     if (previous.gameMode !== current.gameMode || previous.refreshIntervalMin !== current.refreshIntervalMin)
       prices.reschedule()
+    return current
   }
+  ipcMain.handle(IPC.settingsUpdate, (_e, patch: SettingsPatch) => applySettings(patch ?? {}))
 
   ipcMain.handle(IPC.progressInfo, async () => ({
     lastBackupAt: await deps.backups.lastBackupAt(),
@@ -179,6 +169,8 @@ export function registerIpc(deps: {
       await deps.backups.before('restore')
       await player.replace(backup.player)
       if (backup.settings) await applySettings(backup.settings as SettingsPatch)
+      // Quests finished since the backup are still in the logs.
+      void logs.reread()
       return { ok: true }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -226,6 +218,7 @@ export function registerIpc(deps: {
       await deps.backups.beforeImport()
       await player.replace(imported.player)
       await applySettings(imported.settings)
+      void logs.reread()
       return { ok: true, path }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -264,7 +257,7 @@ export function registerIpc(deps: {
       !titles.every((t) => typeof t === 'string')
     )
       throw new Error('Invalid wiki quest titles')
-    const { dataset } = await questData.get(requireDataMode(dataMode))
+    const { dataset } = await questData.held(requireDataMode(dataMode))
     return wikiQuests.get(titles as string[], dataset?.maps ?? [])
   })
   ipcMain.handle(IPC.wikiQuestResolve, (_e, input: unknown) => {
@@ -292,7 +285,7 @@ export function registerIpc(deps: {
       const id = requireObjectiveId(objectiveId)
       const count = requireCount(value, 1_000_000_000)
       // Items handed over come off what the player has put aside.
-      const { dataset } = await questData.get(dataModeFor(mode))
+      const { dataset } = await questData.held(dataModeFor(mode))
       const objective = dataset?.quests.find((q) => q.id === quest)?.objectives.find((o) => o.id === id)
       return player.setObjective(
         mode,
@@ -310,7 +303,7 @@ export function registerIpc(deps: {
   )
   ipcMain.handle(IPC.questsMarkUpTo, async (_e, gameMode: unknown, questId: unknown) => {
     const mode = requireGameMode(gameMode)
-    const { dataset } = await questData.get(dataModeFor(mode))
+    const { dataset } = await questData.held(dataModeFor(mode))
     return player.markUpTo(mode, requireQuestId(questId), dataset?.quests ?? [])
   })
   ipcMain.handle(IPC.hideoutProgress, (_e, gameMode: unknown) => player.hideout(requireGameMode(gameMode)))
@@ -412,7 +405,7 @@ export function registerIpc(deps: {
     const mode = requireGameMode(gameMode)
     const id = requireId(stationId, 'station')
     const target = requireCount(level, 20)
-    const { dataset } = await questData.get(dataModeFor(mode))
+    const { dataset } = await questData.held(dataModeFor(mode))
     const items =
       dataset?.stations.find((s) => s.id === id)?.levels.find((l) => l.level === target)?.items ?? []
     return player.build(mode, id, target, items)
@@ -436,9 +429,7 @@ export function registerIpc(deps: {
       ? await dialog.showOpenDialog(window, options)
       : await dialog.showOpenDialog(options)
     if (result.canceled || !result.filePaths[0]) return null
-    const { previous, current } = await settings.update({ gameLogsDir: result.filePaths[0] })
-    deps.onSettingsChanged?.(previous, current)
-    return current
+    return applySettings({ gameLogsDir: result.filePaths[0] })
   })
 
   ipcMain.handle(IPC.updaterGetStatus, () => getUpdaterStatus())

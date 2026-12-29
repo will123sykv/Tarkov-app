@@ -1,14 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeTarkovDev, type TarkovDevPricesResponse } from '../src/main/pricing/tarkovDev'
 import type { SortState } from '../src/shared/types'
 import { evaluateItem, fleaAccess, rankItems, searchChance, type RankFilters } from '../src/shared/valuation'
-import { fixture } from './helpers'
+import { priceFixture } from './helpers'
 
-const { items } = normalizeTarkovDev(
-  fixture<{ data: TarkovDevPricesResponse }>('tarkovdev-prices.json').data,
-  'pvp',
-  0
-)
+const { items } = priceFixture()
 const byName = (short: string) => items.find((i) => i.shortName === short)!
 
 const ctx = (playerLevel: number, subtractFleaFee = true) => ({

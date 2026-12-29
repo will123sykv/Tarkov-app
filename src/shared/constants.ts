@@ -10,7 +10,6 @@ export const MAX_REFRESH_INTERVAL_MIN = 120
 
 /** Static JSON dumps tarkov.dev's own website loads; the primary price source. */
 export const TARKOV_DEV_JSON_BASE = 'https://json.tarkov.dev'
-export const TARKOV_DEV_ENDPOINT = 'https://api.tarkov.dev/graphql'
 export const TARKOV_MARKET_BASE = 'https://api.tarkov-market.app/api/v1'
 
 /** Money items (their ids) and how they're written. */
@@ -21,5 +20,5 @@ export const CURRENCIES: Readonly<Record<string, string>> = {
 }
 
 export const PRICE_REQUEST_TIMEOUT_MS = 30_000
-/** Full JSON dumps are large, so allow longer than a GraphQL query. */
+/** Full JSON dumps are large, so allow longer. */
 export const LARGE_REQUEST_TIMEOUT_MS = 60_000

@@ -1,37 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeTarkovDev, type TarkovDevPricesResponse } from '../src/main/pricing/tarkovDev'
-import {
-  defaultPresets,
-  fetchTarkovDevJson,
-  normalizeTarkovDevJson,
-  type JsonItemsData,
-  type JsonTraders
-} from '../src/main/pricing/tarkovDevJson'
+import { defaultPresets, fetchTarkovDevJson, normalizeTarkovDevJson } from '../src/main/pricing/tarkovDevJson'
 import { fleaMarketFee } from '../src/shared/fleaFee'
-import { fixture, jsonFixtureRoute, jsonResponse, mockFetch } from './helpers'
-
-const input = {
-  items: fixture<{ data: JsonItemsData }>('json-items.json').data,
-  itemsLang: fixture<{ data: Record<string, string> }>('json-items_en.json').data,
-  traders: fixture<{ data: JsonTraders }>('json-traders.json').data,
-  tradersLang: fixture<{ data: Record<string, string> }>('json-traders_en.json').data
-}
+import { JSON_INPUT as input, jsonFixtureRoute, jsonResponse, mockFetch } from './helpers'
 
 describe('normalizeTarkovDevJson', () => {
   const dataset = normalizeTarkovDevJson(input, 'pvp', 42)
   const get = (short: string) => dataset.items.find((i) => i.shortName === short)!
 
-  it('matches what the GraphQL API reports for the same items', () => {
-    const graphql = normalizeTarkovDev(
-      fixture<{ data: TarkovDevPricesResponse }>('tarkovdev-prices.json').data,
-      'pvp',
-      42
-    )
+  it('reads sizes, prices, flea bans and level gates', () => {
     expect(dataset).toMatchObject({ dataMode: 'pvp', source: 'tarkov.dev', fetchedAt: 42, fleaMinLevel: 15 })
-    const comparable = (items: typeof dataset.items) =>
-      // The GraphQL fallback doesn't ask what traders sell.
-      items.map(({ fleaFee: _fee, iconLink: _icon, category: _category, buyFrom: _buy, ...rest }) => rest)
-    expect(comparable(dataset.items)).toEqual(comparable(graphql.items))
+    expect(dataset.items).toHaveLength(7)
+    expect(get('GPU')).toMatchObject({ width: 2, height: 1, slots: 2, fleaPrice: 540_000, offerCount: null })
+    expect(get('Red')).toMatchObject({ bannedOnFlea: true, fleaPrice: null })
+    expect(get('0.2BTC').minLevelForFlea).toBe(30)
+    expect(get('LEDX').minLevelForFlea).toBeNull()
+    // No last low price: the 24h average.
+    expect(get('Factory').fleaPrice).toBe(30_000)
   })
 
   it('resolves translation keys for names, categories and traders', () => {

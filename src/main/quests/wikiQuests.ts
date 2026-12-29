@@ -241,6 +241,40 @@ export async function fetchWikiFacts(
   return result
 }
 
+/** The pages in a category, with which of the `also` categories each is in. */
+async function categoryPages(
+  fetchFn: FetchFn,
+  name: string,
+  also: string[]
+): Promise<Map<string, Set<string>>> {
+  const pages = new Map<string, Set<string>>()
+  let more: Record<string, string> = {}
+  for (let batch = 0; batch < 20; batch++) {
+    const body = await wikiApi(fetchFn, {
+      action: 'query',
+      generator: 'categorymembers',
+      gcmtitle: `Category:${name}`,
+      gcmnamespace: '0',
+      gcmlimit: '500',
+      prop: 'categories',
+      clcategories: also.map((c) => `Category:${c}`).join('|'),
+      cllimit: 'max',
+      ...more
+    })
+    const list = (body.query as Raw | undefined)?.pages
+    for (const page of Array.isArray(list) ? (list as Raw[]) : []) {
+      if (typeof page.title !== 'string') continue
+      const cats = pages.get(page.title) ?? new Set<string>()
+      for (const c of Array.isArray(page.categories) ? (page.categories as Raw[]) : [])
+        if (typeof c.title === 'string') cats.add(category(c.title))
+      pages.set(page.title, cats)
+    }
+    if (!body.continue || typeof body.continue !== 'object') break
+    more = Object.fromEntries(Object.entries(body.continue as Raw).map(([k, v]) => [k, String(v)]))
+  }
+  return pages
+}
+
 /** The Arena's quests (given by Ref) are for another game. */
 const ARENA = /^(ref|arena)$/i
 
@@ -253,31 +287,7 @@ export async function fetchWikiOnlyQuests(
   known: ReadonlySet<string>,
   maps: readonly StoryMap[]
 ): Promise<WikiQuest[]> {
-  const listed = new Map<string, Set<string>>()
-  let more: Record<string, string> = {}
-  for (let batch = 0; batch < 20; batch++) {
-    const body = await wikiApi(fetchFn, {
-      action: 'query',
-      generator: 'categorymembers',
-      gcmtitle: 'Category:Quests',
-      gcmnamespace: '0',
-      gcmlimit: '500',
-      prop: 'categories',
-      clcategories: 'Category:Event_content|Category:Historical_content',
-      cllimit: 'max',
-      ...more
-    })
-    const list = (body.query as Raw | undefined)?.pages
-    for (const page of Array.isArray(list) ? (list as Raw[]) : []) {
-      if (typeof page.title !== 'string') continue
-      const cats = listed.get(page.title) ?? new Set<string>()
-      for (const c of Array.isArray(page.categories) ? (page.categories as Raw[]) : [])
-        if (typeof c.title === 'string') cats.add(category(c.title))
-      listed.set(page.title, cats)
-    }
-    if (!body.continue || typeof body.continue !== 'object') break
-    more = Object.fromEntries(Object.entries(body.continue as Raw).map(([k, v]) => [k, String(v)]))
-  }
+  const listed = await categoryPages(fetchFn, 'Quests', ['Event_content', 'Historical_content'])
   const titles = [...listed]
     .filter(([title, cats]) => !known.has(title.toLowerCase()) && !cats.has(EVENT) && !cats.has(PAST))
     .map(([title]) => title)
@@ -308,32 +318,7 @@ export async function fetchWikiOnlyQuests(
  * events that are over (its historical content) marked. This event's first, then by name.
  */
 export async function fetchEventQuests(fetchFn: FetchFn): Promise<WikiQuestEntry[]> {
-  const pages = new Map<string, Set<string>>()
-  let more: Record<string, string> = {}
-  for (let batch = 0; batch < 20; batch++) {
-    const body = await wikiApi(fetchFn, {
-      action: 'query',
-      generator: 'categorymembers',
-      gcmtitle: 'Category:Event_content',
-      gcmnamespace: '0',
-      gcmlimit: '500',
-      prop: 'categories',
-      clcategories: 'Category:Quests|Category:Historical_content',
-      cllimit: 'max',
-      ...more
-    })
-    const list = (body.query as Raw | undefined)?.pages
-    for (const page of Array.isArray(list) ? (list as Raw[]) : []) {
-      const title = typeof page.title === 'string' ? page.title : null
-      if (!title) continue
-      const cats = pages.get(title) ?? new Set<string>()
-      for (const c of Array.isArray(page.categories) ? (page.categories as Raw[]) : [])
-        if (typeof c.title === 'string') cats.add(category(c.title))
-      pages.set(title, cats)
-    }
-    if (!body.continue || typeof body.continue !== 'object') break
-    more = Object.fromEntries(Object.entries(body.continue as Raw).map(([k, v]) => [k, String(v)]))
-  }
+  const pages = await categoryPages(fetchFn, 'Event_content', ['Quests', 'Historical_content'])
   return [...pages]
     .filter(([, cats]) => cats.has(QUESTS))
     .map(([title, cats]) => ({ title, past: cats.has(PAST) }))

@@ -402,7 +402,11 @@ export const useStore = create<AppStore>((set, get) => ({
     }))
     try {
       const state = await window.api.getQuestData(dataMode, force)
-      set((s) => ({ questData: { ...s.questData, [dataMode]: state } }))
+      // Each reply is a fresh copy: keep the one held when it's the same fetch, so what's built on it
+      // (every tab's lists, the 3D map) isn't built again.
+      const held = current?.dataset
+      const dataset = held && held.fetchedAt === state.dataset?.fetchedAt ? held : state.dataset
+      set((s) => ({ questData: { ...s.questData, [dataMode]: { ...state, dataset } } }))
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
       set((s) => ({

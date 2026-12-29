@@ -9,7 +9,7 @@ import { bestSale } from '../../shared/valuation'
 import type { DataMode, LootItem, PriceDataset, TraderOffer, TraderSale } from '../../shared/types'
 import { fetchJson, type FetchFn } from './http'
 
-// json.tarkov.dev serves the raw data behind tarkov.dev's GraphQL API as static files:
+// json.tarkov.dev serves the raw data behind tarkov.dev as static files:
 // `{regular|pve}/items` etc. hold the data with translation keys in place of display text,
 // and `{file}_en` maps those keys to English.
 

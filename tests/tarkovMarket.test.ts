@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeTarkovDev, type TarkovDevPricesResponse } from '../src/main/pricing/tarkovDev'
 import {
   enrichWithStaticData,
   fetchTarkovMarket,
@@ -7,7 +6,7 @@ import {
   normalizeTarkovMarket
 } from '../src/main/pricing/tarkovMarket'
 import { typesFromMarketTags } from '../src/shared/categories'
-import { fixture, jsonResponse, mockFetch } from './helpers'
+import { fixture, jsonResponse, mockFetch, priceFixture } from './helpers'
 
 const marketItems = fixture<unknown[]>('tarkovmarket-items.json')
 
@@ -57,11 +56,7 @@ describe('tarkov-market', () => {
   })
 
   it('borrows sizes and level gates from cached tarkov.dev data', () => {
-    const reference = normalizeTarkovDev(
-      fixture<{ data: TarkovDevPricesResponse }>('tarkovdev-prices.json').data,
-      'pvp',
-      0
-    )
+    const reference = priceFixture()
     const market = normalizeTarkovMarket(marketItems, 'pvp', 5)
     const enriched = enrichWithStaticData(market, { ...reference, fleaMinLevel: 20 })
     const gpu = enriched.items.find((i) => i.shortName === 'GPU')!

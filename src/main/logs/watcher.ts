@@ -36,7 +36,7 @@ export interface LogWatcherDeps {
   stateFile: string
   /** The Logs folder to read, or null when it can't be found. */
   locate: () => Promise<string | null>
-  /** New events, oldest first. `reset` is true after a rescan cleared everything read before. */
+  /** New events, oldest first. `reset` is true when what the logs gave before is to be cleared (a rescan). */
   onEvents: (events: LogEvent[], reset: boolean) => void | Promise<void>
   onStatus?: (status: LogWatcherStatus) => void
   now?: () => number
@@ -65,6 +65,7 @@ export function createLogWatcher(deps: LogWatcherDeps) {
   let timer: ReturnType<typeof setTimeout> | null = null
   let running: Promise<void> | null = null
   let stopped = true
+  let written = ''
   /** File sizes at the previous poll: a file that stopped growing is read to its end. */
   const lastSize = new Map<string, number>()
   let status: LogWatcherStatus = {
@@ -88,6 +89,14 @@ export function createLogWatcher(deps: LogWatcherDeps) {
     const raw = (await readJsonFile(deps.stateFile)) as Partial<SavedState> | undefined
     saved = raw?.version === 1 ? { ...EMPTY, ...raw } : { ...EMPTY, offsets: {}, folders: {}, done: [] }
     return saved
+  }
+
+  /** Save what was read, when that changed: the logs are polled every few seconds. */
+  async function save(state: SavedState): Promise<void> {
+    const text = JSON.stringify(state)
+    if (text === written) return
+    await writeJsonFileAtomic(deps.stateFile, state)
+    written = text
   }
 
   async function readFolder(logsDir: string, folder: string, finished: boolean): Promise<LogEvent[]> {
@@ -142,17 +151,18 @@ export function createLogWatcher(deps: LogWatcherDeps) {
     return events
   }
 
-  async function poll(reset = false): Promise<void> {
+  async function poll(again: boolean, reset: boolean): Promise<void> {
     const state = await load()
     const logsDir = await deps.locate()
     if (!logsDir) {
       setStatus({ state: 'not-found', logsDir: null, error: null })
       return
     }
-    if (reset || state.logsDir !== logsDir) {
+    // Another folder is read from its start, but what the last one gave stays (since 1.74.1): the game
+    // moved or reinstalled doesn't bring its old logs along.
+    if (again || state.logsDir !== logsDir) {
       saved = { ...EMPTY, logsDir, offsets: {}, folders: {}, done: [], events: { ...EMPTY.events } }
       lastSize.clear()
-      reset = true
     }
     const current = saved!
     const folders = await listLogFolders(logsDir)
@@ -198,8 +208,7 @@ export function createLogWatcher(deps: LogWatcherDeps) {
         resetSent = true
       }
       // Saved after each folder, so quitting during the first read doesn't read it all again.
-      if (firstRun)
-        await writeJsonFileAtomic(deps.stateFile, { ...current, done: folders.filter((f) => done.has(f)) })
+      if (firstRun) await save({ ...current, done: folders.filter((f) => done.has(f)) })
       if (firstRun) setStatus({ foldersRead: done.size, events: { ...current.events } })
     }
     if (reset && !resetSent) await deps.onEvents([], true)
@@ -208,7 +217,7 @@ export function createLogWatcher(deps: LogWatcherDeps) {
     const live = new Set(folders)
     for (const key of Object.keys(current.offsets))
       if (!live.has(key.split('/')[0])) delete current.offsets[key]
-    await writeJsonFileAtomic(deps.stateFile, current)
+    await save(current)
     setStatus({
       state: 'watching',
       foldersRead: folders.length,
@@ -218,9 +227,9 @@ export function createLogWatcher(deps: LogWatcherDeps) {
     })
   }
 
-  function run(reset = false): Promise<void> {
-    if (running) return running.then(() => run(reset))
-    running = poll(reset)
+  function run(again = false, reset = false): Promise<void> {
+    if (running) return running.then(() => run(again, reset))
+    running = poll(again, reset)
       .catch((err) => setStatus({ state: 'error', error: err instanceof Error ? err.message : String(err) }))
       .finally(() => {
         running = null
@@ -247,8 +256,10 @@ export function createLogWatcher(deps: LogWatcherDeps) {
     },
     /** Read now (e.g. after the Logs folder setting changed). */
     poll: () => run(),
+    /** Read every folder again, on top of what's known (after a backup or an import is put in place). */
+    reread: () => run(true),
     /** Forget everything read and read every folder again. */
-    rescan: () => run(true),
+    rescan: () => run(true, true),
     status: () => status
   }
 }

@@ -20,9 +20,11 @@ import type {
   QuestZone,
   RequirementStatus,
   Spot,
+  StoryChapter,
   TraderRequirement,
   Vec3
 } from '../../shared/questTypes'
+import { gameQuestId } from '../../shared/storyIds'
 import { objectiveMapIds } from '../../shared/todo'
 import type { DataMode } from '../../shared/types'
 import { readJsonFile, writeJsonFileAtomic } from '../jsonFile'
@@ -38,6 +40,8 @@ type Dict = Record<string, string>
 
 /** Quests and maps rarely change: refresh twice a day. */
 const MAX_AGE_MS = 12 * 3_600_000
+/** After a failed refresh, what's held is used this long before trying again. */
+const RETRY_AFTER_MS = 60_000
 
 export interface QuestDataInput {
   tasks: Raw
@@ -682,7 +686,8 @@ export function withoutTutorial(data: QuestDataset): QuestDataset {
 export async function fetchQuestData(
   fetchFn: FetchFn,
   dataMode: DataMode,
-  now: number
+  now: number,
+  previousChapters: readonly StoryChapter[] = []
 ): Promise<QuestDataset> {
   // The hideout and its crafts aren't what quests need: do without them rather than fail.
   const optional = <T>(file: string): Promise<T | undefined> =>
@@ -707,9 +712,12 @@ export async function fetchQuestData(
   )
   if (dataset.quests.length === 0) throw new Error('tasks: no quests in response')
   // The story chapters come from the wiki: without it, they're left as they were (see the service).
-  const storyChapters = await fetchStoryChapters(fetchFn, dataset.otherQuestNames, dataset.maps).catch(
-    () => []
-  )
+  const storyChapters = await fetchStoryChapters(
+    fetchFn,
+    dataset.otherQuestNames,
+    dataset.maps,
+    previousChapters
+  ).catch(() => [])
   // What each quest's wiki page says, to correct tarkov.dev's data with: none when the wiki can't be
   // reached (the service keeps the last ones).
   const titles = new Map(dataset.quests.map((q) => [q.id, wikiTitle(q.wikiLink) ?? q.name]))
@@ -831,6 +839,11 @@ function upgradeCache(cached: QuestDataset): QuestDataset {
       }))
     }
   if (!result.storyChapters) result = { ...result, fetchedAt: 0, storyChapters: [] }
+  // 1.74.1: the game's ids for chapters saved under a made-up one.
+  result = {
+    ...result,
+    storyChapters: result.storyChapters.map((c) => ({ ...c, id: gameQuestId(c.id) }))
+  }
   // 1.36.0: what each quest's wiki page says.
   if (!result.wikiFacts) result = { ...result, fetchedAt: 0, wikiFacts: {} }
   // 1.37.0: quests only the wiki has.
@@ -890,6 +903,7 @@ export function createQuestDataService(deps: { fetchFn: FetchFn; cacheDir: strin
   const now = deps.now ?? Date.now
   const states = new Map<DataMode, QuestDataState>()
   const inFlight = new Map<DataMode, Promise<QuestDataState>>()
+  const failedAt = new Map<DataMode, number>()
   const cacheFile = (dataMode: DataMode): string => join(deps.cacheDir, `quests-${dataMode}.json`)
 
   async function load(dataMode: DataMode, force: boolean): Promise<QuestDataState> {
@@ -908,8 +922,10 @@ export function createQuestDataService(deps: { fetchFn: FetchFn; cacheDir: strin
     const fresh = state.dataset && !state.fromCache && now() - state.dataset.fetchedAt < MAX_AGE_MS
     const recentCache = state.dataset && now() - state.dataset.fetchedAt < MAX_AGE_MS
     if (!force && (fresh || recentCache)) return state
+    const failedJustNow = now() - (failedAt.get(dataMode) ?? -Infinity) < RETRY_AFTER_MS
+    if (!force && state.dataset && failedJustNow) return state
     try {
-      const fresh = await fetchQuestData(deps.fetchFn, dataMode, now())
+      const fresh = await fetchQuestData(deps.fetchFn, dataMode, now(), state.dataset?.storyChapters)
       // When the wiki couldn't be reached, keep the story chapters and quest pages from last time.
       const dataset = {
         ...fresh,
@@ -926,21 +942,31 @@ export function createQuestDataService(deps: { fetchFn: FetchFn; cacheDir: strin
       }
       await writeJsonFileAtomic(cacheFile(dataMode), dataset)
       state = { dataset, fromCache: false, error: null, loading: false }
+      failedAt.delete(dataMode)
     } catch (err) {
+      failedAt.set(dataMode, now())
       state = { ...state, fromCache: state.dataset !== null, error: errorMessage(err), loading: false }
     }
     states.set(dataMode, state)
     return state
   }
 
+  /** The data for a game mode, fetching it when missing or stale (one request at a time). */
+  function get(dataMode: DataMode, force = false): Promise<QuestDataState> {
+    const pending = inFlight.get(dataMode)
+    if (pending) return pending
+    const request = load(dataMode, force).finally(() => inFlight.delete(dataMode))
+    inFlight.set(dataMode, request)
+    return request
+  }
+
   return {
-    /** The data for a game mode, fetching it when missing or stale (one request at a time). */
-    get(dataMode: DataMode, force = false): Promise<QuestDataState> {
-      const pending = inFlight.get(dataMode)
-      if (pending) return pending
-      const request = load(dataMode, force).finally(() => inFlight.delete(dataMode))
-      inFlight.set(dataMode, request)
-      return request
+    get,
+    /** The data already held, however old (it's refreshed behind): a click never waits for a download. */
+    async held(dataMode: DataMode): Promise<QuestDataState> {
+      const request = get(dataMode)
+      const state = states.get(dataMode)
+      return state?.dataset ? state : request
     },
     peek: (dataMode: DataMode): QuestDataState | null => states.get(dataMode) ?? null
   }

@@ -188,7 +188,7 @@ async function bootstrap(): Promise<void> {
       const handedIn = new Set<GameMode>()
       for (const { mode, questId, at } of completed) {
         if (!Object.keys(haveTotals(await player.hideout(mode))).length) continue
-        const { dataset } = await questData.get(dataModeFor(mode))
+        const { dataset } = await questData.held(dataModeFor(mode))
         const quest = dataset?.quests.find((q) => q.id === questId)
         if (quest && (await player.handOver(mode, handOversLeft(quest, await player.objectives(mode)), at)))
           handedIn.add(mode)

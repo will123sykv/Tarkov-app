@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, normalize, sep } from 'node:path'
 import { DB4TARKOV_MAPS, db4tarkovTileUrl } from '../../shared/db4tarkov'
 import { RE3MR_COMMIT, RE3MR_FILES, re3mrImageUrl } from '../../shared/re3mr'
@@ -60,13 +60,17 @@ function resolve(url: URL): { source: string; cachePath: string } | null {
   return null
 }
 
+/** tarkov.dev redraws its map drawings under the same name (the images' names have a version). */
+const REDRAWN = /^\/maps\/svg\//
+const DRAWING_MAX_AGE_MS = 24 * 3_600_000
+
 /** How long a map image may take to download. */
 const DOWNLOAD_TIMEOUT_MS = 60_000
 
 /**
  * Serves map images from a disk cache, downloading each (from assets.tarkov.dev, Re3MR's from GitHub,
  * db4tarkov's and the wiki's from their CDNs) the first time it's needed, so maps opened once also
- * work offline. Only map images (and item grid images) are allowed.
+ * work offline. Drawings are downloaded again once a day, the last one kept when that fails. Only map images (and item grid images) are allowed.
  */
 export function createMapAssetHandler(deps: { cacheDir: string; fetchFn: FetchFn }) {
   const inFlight = new Map<string, Promise<Buffer | null>>()
@@ -90,7 +94,10 @@ export function createMapAssetHandler(deps: { cacheDir: string; fetchFn: FetchFn
     const file = normalize(join(deps.cacheDir, target.cachePath))
     if (!file.startsWith(normalize(deps.cacheDir) + sep)) return new Response('Not found', { status: 404 })
     let body: Buffer | null = await readFile(file).catch(() => null)
-    if (!body) {
+    const drawing = REDRAWN.test(target.cachePath)
+    const old =
+      drawing && Date.now() - ((await stat(file).catch(() => null))?.mtimeMs ?? 0) > DRAWING_MAX_AGE_MS
+    if (!body || old) {
       let pending = inFlight.get(file)
       if (!pending) {
         pending = download(target.source, file)
@@ -98,17 +105,12 @@ export function createMapAssetHandler(deps: { cacheDir: string; fetchFn: FetchFn
           .finally(() => inFlight.delete(file))
         inFlight.set(file, pending)
       }
-      body = await pending
+      body = (await pending) ?? body
     }
     if (!body) return new Response('Not found', { status: 404 })
     const type = TYPES[target.cachePath.split('.').pop()!.toLowerCase()] ?? sniff(body)
     return new Response(new Uint8Array(body), {
-      headers: { 'Content-Type': type, 'Cache-Control': 'max-age=31536000, immutable' }
+      headers: { 'Content-Type': type, 'Cache-Control': drawing ? 'no-cache' : 'max-age=31536000, immutable' }
     })
   }
-}
-
-/** `https://assets.tarkov.dev/maps/x.png` → `tarkov-map://assets/maps/x.png`. */
-export function toMapAssetUrl(url: string): string {
-  return url.replace(/^https:\/\/assets\.tarkov\.dev\//, `${MAP_SCHEME}://assets/`)
 }

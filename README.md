@@ -100,8 +100,7 @@ next time you close the app.
   also sort by worth, flea price, trader price, size, name or flea access.
 - **Live prices.** Flea and trader prices from [tarkov.dev](https://tarkov.dev), refreshed every
   5 minutes by default (1–60 minutes in Settings). The app reads the same data files tarkov.dev's
-  website uses (`json.tarkov.dev`) and falls back to tarkov.dev's GraphQL API if they're down.
-  The status bar shows where prices came from and how old they are.
+  website uses (`json.tarkov.dev`). The status bar shows where prices came from and how old they are.
 - **Works offline.** The last good prices are saved locally. If a refresh fails, the app keeps
   using them and shows a banner saying why in plain words (**no internet connection**), with
   **Retry**; **×** hides it until something changes.
@@ -842,7 +841,7 @@ src/shared/     Types, game modes, settings validation, item and container valua
                 kill quests (weapons.ts) and the Hideout tab's crafting plan (crafting.ts)
 src/main/       Electron main process: settings, price fetching and caching, auto-updater,
                 container loot tables, tray (background.ts)
-  pricing/      json.tarkov.dev, tarkov.dev GraphQL and tarkov-market clients, fallback chain,
+  pricing/      json.tarkov.dev and tarkov-market clients, fallback chain,
                 refresh timer
   trends/       Flea price recorder and the trend analysis service
   logs/         Finding and reading the game's log files

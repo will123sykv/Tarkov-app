@@ -366,11 +366,11 @@ describe('createPlayerStore', () => {
     const store = createPlayerStore({ file })
     await store.setObjective('pvp', Q.debut, 'o-debut-give', 1)
     await store.setObjective('pve', Q.debut, 'o-debut-give', 2)
-    await store.setObjective('pvp', 'story-tour', 'escape-ground-zero', 1)
+    await store.setObjective('pvp', 'story-the-ticket', 'escape-ground-zero', 1)
     const reopened = createPlayerStore({ file })
     expect(await reopened.objectives('pvp')).toEqual({
       [Q.debut]: { 'o-debut-give': 1 },
-      'story-tour': { 'escape-ground-zero': 1 }
+      'story-the-ticket': { 'escape-ground-zero': 1 }
     })
     expect(await reopened.objectives('pve')).toEqual({ [Q.debut]: { 'o-debut-give': 2 } })
     expect(await reopened.objectives('season')).toEqual({})
@@ -382,13 +382,13 @@ describe('createPlayerStore', () => {
     const store = createPlayerStore({ file })
     expect(await store.pins()).toEqual({})
     const pin = { map: 'customs-id', position: { x: 1, y: 2, z: 3 } }
-    await store.setPin('story-tour', 'escape-ground-zero', pin)
-    await store.setPin('story-tour', 'talk-to-skier', { ...pin, map: 'woods-id' })
+    await store.setPin('story-the-ticket', 'escape-ground-zero', pin)
+    await store.setPin('story-the-ticket', 'talk-to-skier', { ...pin, map: 'woods-id' })
     expect(await createPlayerStore({ file }).pins()).toEqual({
-      'story-tour': { 'escape-ground-zero': pin, 'talk-to-skier': { ...pin, map: 'woods-id' } }
+      'story-the-ticket': { 'escape-ground-zero': pin, 'talk-to-skier': { ...pin, map: 'woods-id' } }
     })
-    await store.setPin('story-tour', 'escape-ground-zero', null)
-    await store.setPin('story-tour', 'talk-to-skier', null)
+    await store.setPin('story-the-ticket', 'escape-ground-zero', null)
+    await store.setPin('story-the-ticket', 'talk-to-skier', null)
     expect(await createPlayerStore({ file }).pins()).toEqual({})
   })
 
@@ -398,12 +398,45 @@ describe('createPlayerStore', () => {
     const full = Object.fromEntries(Array.from({ length: MAX_PINS }, (_, i) => [`step-${i}`, pin]))
     await writeFile(
       file,
-      JSON.stringify({ version: 1, progress: {}, history: {}, pins: { 'story-tour': full } })
+      JSON.stringify({ version: 1, progress: {}, history: {}, pins: { 'story-the-ticket': full } })
     )
     const store = createPlayerStore({ file })
-    await expect(store.setPin('story-tour', 'one-more', pin)).rejects.toThrow('Too many pins')
-    await store.setPin('story-tour', 'step-0', { ...pin, map: 'woods-id' })
-    expect((await store.pins())['story-tour']['step-0'].map).toBe('woods-id')
+    await expect(store.setPin('story-the-ticket', 'one-more', pin)).rejects.toThrow('Too many pins')
+    await store.setPin('story-the-ticket', 'step-0', { ...pin, map: 'woods-id' })
+    expect((await store.pins())['story-the-ticket']['step-0'].map).toBe('woods-id')
+  })
+})
+
+describe('story chapters saved under a made-up id (since 1.74.1)', () => {
+  it('moves their ticks, status, pins and stars to the game’s id, keeping the furthest of both', async () => {
+    const file = join(await tempDir(), 'player.json')
+    const tour = '68cbd33676fe74b1e80bfd91'
+    const pin = { map: 'customs-id', position: { x: 0, y: 0, z: 0 } }
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        progress: {
+          pve: {
+            [tour]: { status: 'completed', at: 9, source: 'manual' },
+            'story-tour': { status: 'active', at: 5, source: 'manual' },
+            'story-batya': { status: 'active', at: 5, source: 'manual' }
+          }
+        },
+        objectives: { pve: { [tour]: { a: 1, b: 3 }, 'story-tour': { b: 2, c: 1 } } },
+        pins: { 'story-tour': { c: pin }, [tour]: { a: pin } },
+        favourites: { pve: { items: [], upgrades: [], quests: ['story-tour', tour] } }
+      })
+    )
+    const store = createPlayerStore({ file })
+    expect(await store.progress('pve')).toEqual({
+      [tour]: { status: 'completed', at: 9, source: 'manual' },
+      '68da36cf7cff54fc6109874a': { status: 'active', at: 5, source: 'manual' }
+    })
+    expect(await store.objectives('pve')).toEqual({ [tour]: { a: 1, b: 3, c: 1 } })
+    expect(await store.pins()).toEqual({ [tour]: { a: pin, c: pin } })
+    expect((await store.favourites('pve')).quests).toEqual([tour])
+    expect(await store.progress('pvp')).toEqual({})
   })
 })
 

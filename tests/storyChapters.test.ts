@@ -271,9 +271,16 @@ describe('reading story chapters from the wiki', () => {
     // The Labyrinth's page has no steps, so it's left out.
     expect(chapters.map((c) => [c.id, c.name, c.imageLink])).toEqual([
       ['68cbcdc4c964ab83cc0c928e', 'Falling Skies', 'https://img/fs-800.png'],
-      ['story-batya', 'Batya', null]
+      // tarkov.dev doesn't name this one: the id the app knows.
+      ['68da36cf7cff54fc6109874a', 'Batya', null]
     ])
     expect(chapters[0].wikiLink).toBe('https://escapefromtarkov.fandom.com/wiki/Falling_Skies')
+
+    // One page failing keeps that chapter as it was (since 1.74.1); one never read is left out.
+    const flaky: FetchFn = async (url) =>
+      /page=(Batya|Falling)/.test(url) ? jsonResponse({}, 503) : fetchFn(url)
+    const before = chapters.filter((c) => c.name === 'Falling Skies')
+    expect(await fetchStoryChapters(flaky, {}, [], before)).toEqual(before)
   })
 })
 

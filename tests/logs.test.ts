@@ -18,6 +18,7 @@ import {
 } from '../src/main/logs/locate'
 import { parseLogText } from '../src/main/logs/parseLog'
 import { createLogWatcher } from '../src/main/logs/watcher'
+import { createPlayerStore } from '../src/main/quests/playerStore'
 import { tempDir } from './helpers'
 
 const V = '1.0.1.0.41234'
@@ -386,7 +387,7 @@ describe('createLogWatcher', () => {
       ['pvp:completed'],
       ['pve:started', 'pve:completed', 'fleaSold']
     ])
-    expect(batches[0].reset).toBe(true)
+    expect(batches[0].reset).toBe(false)
     // The newest file may still be growing: its last entry (UserMatchOver) waits for the next poll.
     await watcher.poll()
     expect(kinds(batches[2].events)).toEqual(['raid:bigmap'])
@@ -473,7 +474,7 @@ describe('createLogWatcher', () => {
     expect(watcher.status().state).toBe('not-found')
   })
 
-  it('starts over when the Logs folder changes, and tells the stores to clear', async () => {
+  it('reads another Logs folder from its start, clearing nothing the last one gave (since 1.74.1)', async () => {
     const { root, watcher, batches, setDir } = await setup()
     await watcher.poll()
     const empty = join(root, 'Empty')
@@ -481,8 +482,59 @@ describe('createLogWatcher', () => {
     setDir(empty)
     batches.length = 0
     await watcher.poll()
-    expect(batches).toEqual([{ events: [], reset: true }])
+    expect(batches).toEqual([])
+    setDir(join(root, 'Logs'))
+    await watcher.poll()
+    expect(batches.map((b) => b.reset)).toEqual([false, false])
     await rm(empty, { recursive: true })
+  })
+
+  it('saves what it read only when that changed (since 1.74.1)', async () => {
+    const { root, watcher } = await setup()
+    await watcher.poll()
+    await watcher.poll()
+    const state = join(root, 'state.json')
+    await rm(state)
+    await watcher.poll()
+    await expect(readFile(state)).rejects.toThrow()
+    await watcher.reread()
+    expect(JSON.parse(await readFile(state, 'utf8')).done).toHaveLength(1)
+  })
+
+  it('brings back quests finished since a restored backup, and keeps older ones (since 1.74.1)', async () => {
+    const { root, logs } = await setup()
+    const player = createPlayerStore({ file: join(root, 'player.json') })
+    const watcher = createLogWatcher({
+      stateFile: join(root, 'state.json'),
+      locate: async () => logs,
+      onEvents: async (events, reset) => void (await player.applyEvents(events, reset))
+    })
+    await watcher.poll()
+    await watcher.poll()
+    const finished = await player.progress('pvp')
+    const raids = (await player.history('pve')).raids
+    expect(Object.keys(finished)).toHaveLength(1)
+    // From logs the game has since deleted.
+    const old = { status: 'completed', at: 1, source: 'log' }
+    await player.replace({ version: 1, progress: { pvp: { old } } })
+    await watcher.poll()
+    expect(await player.progress('pvp')).toEqual({ old })
+    await watcher.reread()
+    await watcher.poll()
+    expect(await player.progress('pvp')).toEqual({ old, ...finished })
+    // The same raids once each, however often they're read.
+    await watcher.reread()
+    await watcher.poll()
+    expect((await player.history('pve')).raids).toEqual(raids)
+  })
+
+  it('keeps raids newest first when older logs are read after newer ones (since 1.74.1)', async () => {
+    const player = createPlayerStore({ file: join(await tempDir(), 'player.json') })
+    const raid = (foundAt: number): LogEvent =>
+      ({ kind: 'raid', mode: 'pve', raid: { raidId: `r${foundAt}`, foundAt } }) as LogEvent
+    await player.applyEvents([raid(20), raid(30)], false)
+    await player.applyEvents([raid(10)], false)
+    expect((await player.history('pve')).raids.map((r) => r.foundAt)).toEqual([30, 20, 10])
   })
 
   it('polls on a timer once started', async () => {

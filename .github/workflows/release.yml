@@ -28,8 +28,12 @@ jobs:
           fi
 
       - run: npm ci
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # Every installed copy updates to this: the built app must open every tab first.
+      - run: npm run build
+      - run: npm run smoke:app
 
       # electron-builder uploads the installer and its blockmap in parallel, and each upload
       # creates the release if it doesn't exist yet, which left two releases for v1.0.0.

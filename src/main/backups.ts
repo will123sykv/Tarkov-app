@@ -26,8 +26,6 @@ export const KEEP_DAILY = 7
 export const KEEP_WEEKLY = 4
 export const KEEP_MONTHLY = 6
 export const KEEP_BEFORE = 3
-/** @deprecated The same as KEEP_BEFORE. */
-export const KEEP_BEFORE_IMPORT = KEEP_BEFORE
 
 /** A damaged file found at startup and what was done about it. */
 export interface Recovery {

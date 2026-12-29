@@ -474,6 +474,40 @@ describe('createQuestDataService', () => {
     expect(offline).toMatchObject({ fromCache: true, dataset: { fetchedAt: 0, wikiOnlyQuests: [] } })
   })
 
+  it('hands out what it holds without waiting for a refresh, and waits a minute after a failed one (since 1.74.1)', async () => {
+    let clock = 1_000
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let calls = 0
+    const service = createQuestDataService({
+      cacheDir: await tempDir(),
+      now: () => clock,
+      fetchFn: async (url) => {
+        calls++
+        if (clock > 1_000) {
+          await gate
+          return jsonResponse({}, 503)
+        }
+        return serve()(url)
+      }
+    })
+    // Nothing held yet: waits for it.
+    const first = await service.held('pve')
+    expect(first.dataset!.quests).toHaveLength(7)
+    clock += 13 * 3_600_000
+    // The refresh hangs; what's held comes back anyway.
+    expect((await service.held('pve')).dataset).toBe(first.dataset)
+    const failing = service.get('pve')
+    release()
+    expect(await failing).toMatchObject({ fromCache: true, dataset: first.dataset })
+    const tried = calls
+    await service.get('pve')
+    expect(calls).toBe(tried)
+    clock += 61_000
+    await service.get('pve')
+    expect(calls).toBeGreaterThan(tried)
+  })
+
   it('reuses fresh data and shares one request between callers', async () => {
     const fetchFn = serve()
     const service = createQuestDataService({ fetchFn, cacheDir: join(await tempDir(), 'c'), now: () => 5 })
@@ -518,7 +552,8 @@ describe('createQuestDataService', () => {
     const state = await createQuestDataService({ fetchFn: serve(), cacheDir, now: () => 1e12 }).get('pvp')
     expect(state.error).toBeNull()
     expect(state.dataset!.fetchedAt).toBe(1e12)
-    expect(state.dataset!.storyChapters).toEqual([chapter])
+    // Under the game's id, not the one made up from its name (since 1.74.1).
+    expect(state.dataset!.storyChapters).toEqual([{ ...chapter, id: '68cbd33676fe74b1e80bfd91' }])
   })
 
   it('upgrades a 1.11 cache without objective checks or story maps, and refetches it', async () => {

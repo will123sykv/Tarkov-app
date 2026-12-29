@@ -6,6 +6,7 @@ import {
   MIN_REFRESH_INTERVAL_MIN
 } from './constants'
 import { isGameMode } from './gameModes'
+import { gameQuestId } from './storyIds'
 import type { ColumnSort } from './tableSort'
 import { MAX_MAP_GUNS } from './weapons'
 import type { TrendSortKey } from './fleaTrends'
@@ -205,7 +206,9 @@ function sanitizeMaps(raw: unknown): MapSettings {
     hiddenQuests: Array.isArray(r.hiddenQuests)
       ? [
           ...new Set(
-            r.hiddenQuests.filter((id): id is string => typeof id === 'string' && /^[\w:.-]{1,80}$/.test(id))
+            r.hiddenQuests
+              .filter((id): id is string => typeof id === 'string' && /^[\w:.-]{1,80}$/.test(id))
+              .map(gameQuestId)
           )
         ].slice(0, MAX_HIDDEN_QUESTS)
       : []

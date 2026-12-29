@@ -180,10 +180,10 @@ export function requirementLabels(
 }
 
 /** Whether a quest's progress is one of the statuses wanted (finished counts as started). */
-export const satisfies = (entry: ProgressEntry | undefined, wanted: RequirementStatus[]): boolean =>
-  (wanted.includes('complete') && entry?.status === 'completed') ||
-  (wanted.includes('active') && (entry?.status === 'active' || entry?.status === 'completed')) ||
-  (wanted.includes('failed') && entry?.status === 'failed')
+export const satisfies = (status: QuestStatus | undefined, wanted: RequirementStatus[]): boolean =>
+  (wanted.includes('complete') && status === 'completed') ||
+  (wanted.includes('active') && (status === 'active' || status === 'completed')) ||
+  (wanted.includes('failed') && status === 'failed')
 
 /** Why a quest isn't available yet (empty when it is). */
 export function lockReasons(
@@ -203,7 +203,7 @@ export function lockReasons(
     )
   }
   for (const req of quest.requires) {
-    if (satisfies(progress[req.questId], req.status)) continue
+    if (satisfies(progress[req.questId]?.status, req.status)) continue
     const name = questsById.get(req.questId)?.name ?? 'another quest'
     const how = req.status.includes('complete')
       ? 'completed'
@@ -494,12 +494,8 @@ export function pathScores(
     return n
   }
   // Locked only by level: every quest it needs is where it must be.
-  const met = (s: QuestStatus | undefined, wanted: RequirementStatus[]): boolean =>
-    (wanted.includes('complete') && s === 'completed') ||
-    (wanted.includes('active') && (s === 'active' || s === 'completed')) ||
-    (wanted.includes('failed') && s === 'failed')
   const levelOnly = (quest: Quest, status: QuestStatus): boolean =>
-    status === 'locked' && quest.requires.every((r) => met(statusOf.get(r.questId), r.status))
+    status === 'locked' && quest.requires.every((r) => satisfies(statusOf.get(r.questId), r.status))
 
   let done = 0
   let left = 0

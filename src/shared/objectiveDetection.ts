@@ -50,7 +50,7 @@ function detect(quest: Quest, objective: QuestObjective, ctx: DetectionContext):
   if (objective.questStatus) {
     const { questId, status } = objective.questStatus
     const entry = ctx.progress[questId]
-    if (!entry || !satisfies(entry, status)) return null
+    if (!entry || !satisfies(entry.status, status)) return null
     return { value: 1, why: `${ctx.questName(questId) ?? 'That quest'} is ${STATUS_WORD[entry.status]}` }
   }
   if (objective.visits && objective.maps.length) {

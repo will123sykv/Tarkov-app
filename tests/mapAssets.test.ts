@@ -1,8 +1,8 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { FetchFn } from '../src/main/pricing/http'
-import { createMapAssetHandler, toMapAssetUrl } from '../src/main/maps/mapAssets'
+import { createMapAssetHandler } from '../src/main/maps/mapAssets'
 import { RE3MR_COMMIT } from '../src/shared/re3mr'
 import { WIKI_MAPS } from '../src/shared/wikiMaps'
 import { tempDir } from './helpers'
@@ -55,6 +55,24 @@ describe('createMapAssetHandler', () => {
     expect((await handle(request('tarkov-map://assets/maps/missing/1/1/1.png'))).status).toBe(404)
   })
 
+  it('downloads a drawing again after a day, keeping the last one when that fails (since 1.74.1)', async () => {
+    const cacheDir = await tempDir()
+    let answer: () => Promise<Response> = async () => new Response('<svg>1</svg>')
+    const handle = createMapAssetHandler({ cacheDir, fetchFn: () => answer() })
+    const read = async (): Promise<string> =>
+      (await handle(request('tarkov-map://assets/maps/svg/Customs.svg'))).text()
+    expect(await read()).toBe('<svg>1</svg>')
+    answer = () => Promise.reject(new Error('offline'))
+    const dayOld = new Date(Date.now() - 25 * 3_600_000)
+    await utimes(join(cacheDir, 'maps/svg/Customs.svg'), dayOld, dayOld)
+    expect(await read()).toBe('<svg>1</svg>')
+    answer = async () => new Response('<svg>2</svg>')
+    expect(await read()).toBe('<svg>2</svg>')
+    // Fresh again: not asked for.
+    answer = () => Promise.reject(new Error('offline'))
+    expect(await read()).toBe('<svg>2</svg>')
+  })
+
   it('refuses anything but map images', async () => {
     const fetchFn = vi.fn<FetchFn>()
     const handle = createMapAssetHandler({ cacheDir: await tempDir(), fetchFn })
@@ -68,12 +86,6 @@ describe('createMapAssetHandler', () => {
       expect((await handle(request(url))).status, url).toBe(404)
     }
     expect(fetchFn).not.toHaveBeenCalled()
-  })
-
-  it('maps tarkov.dev asset URLs onto the scheme', () => {
-    expect(toMapAssetUrl('https://assets.tarkov.dev/maps/svg/Woods.svg')).toBe(
-      'tarkov-map://assets/maps/svg/Woods.svg'
-    )
   })
 })
 

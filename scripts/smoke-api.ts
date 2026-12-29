@@ -3,8 +3,7 @@
  * change on tarkov.dev's side shows up quickly. Usage: npm run smoke:api
  *
  * json.tarkov.dev (the primary source) must work, still know most bundled container loot items and
- * still carry what the flea trends, quests and maps views need; the GraphQL fallback is only
- * reported. db4tarkov's map tiles must still be where the app looks for them, the wiki must still
+ * still carry what the flea trends, quests and maps views need. db4tarkov's map tiles must still be where the app looks for them, the wiki must still
  * give quest guides with pictures and the story chapters' steps, and items must still have short names,
  * sizes and grid images (the scav case scanner reads screenshots with them).
  */
@@ -18,7 +17,6 @@ import type { DataMode, PriceDataset } from '../src/shared/types'
 import { fleaAccess, rankItems } from '../src/shared/valuation'
 import containerLoot from '../src/main/data/containerLoot.json'
 import { errorMessage } from '../src/main/pricing/http'
-import { fetchTarkovDev } from '../src/main/pricing/tarkovDev'
 import { fetchJsonData, fetchTarkovDevJson } from '../src/main/pricing/tarkovDevJson'
 import { fetchQuestData } from '../src/main/quests/questData'
 import { fetchQuestGuide, wikiTitle } from '../src/main/quests/questGuide'
@@ -101,15 +99,6 @@ async function smokeJson(dataMode: DataMode): Promise<PriceDataset> {
   )
   check(coverage >= 0.8, 'fewer than 80% of container loot items exist on tarkov.dev')
   return dataset
-}
-
-async function reportGraphql(dataMode: DataMode): Promise<void> {
-  try {
-    const [dataset, ms] = await timed(() => fetchTarkovDev(fetch, dataMode))
-    console.log(`[graphql ${dataMode}] ok: ${dataset.items.length} items in ${ms} ms`)
-  } catch (err) {
-    console.log(`[graphql ${dataMode}] unavailable (fallback only, not a failure): ${errorMessage(err)}`)
-  }
 }
 
 /**
@@ -393,7 +382,6 @@ async function main(): Promise<void> {
   for (const mode of ['pvp', 'pve'] as const) {
     const dataset = await smokeJson(mode)
     await smokeTrends(dataset)
-    await reportGraphql(mode)
     await smokeQuests(mode)
   }
   await smokeDb4tarkovTiles()

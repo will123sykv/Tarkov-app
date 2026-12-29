@@ -1,23 +1,18 @@
-import { TARKOV_DEV_ENDPOINT } from '../../shared/constants'
-
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>
 
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-/** Pull a readable reason out of an error response (GraphQL errors, {error|message}, or text). */
+/** Pull a readable reason out of an error response ({error|message}, or text). */
 export function describeErrorBody(body: string): string {
   const text = body.trim()
   if (!text) return ''
   try {
     const json = JSON.parse(text) as {
-      errors?: { message?: string }[]
       error?: unknown
       message?: unknown
     }
-    const graphqlMessages = json.errors?.map((e) => e.message).filter(Boolean)
-    if (graphqlMessages?.length) return graphqlMessages.join('; ')
     if (typeof json.error === 'string') return json.error
     if (typeof json.message === 'string') return json.message
     return ''
@@ -51,30 +46,4 @@ export async function fetchJson(
   } finally {
     clearTimeout(timer)
   }
-}
-
-interface GraphqlResponse<T> {
-  data?: T | null
-  errors?: { message: string }[]
-}
-
-/** POST a query to tarkov.dev. Partial data with field-level errors is accepted. */
-export async function tarkovDevQuery<T>(
-  fetchFn: FetchFn,
-  query: string,
-  variables: Record<string, unknown>,
-  timeoutMs: number
-): Promise<T> {
-  const body = (await fetchJson(
-    fetchFn,
-    TARKOV_DEV_ENDPOINT,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ query, variables })
-    },
-    timeoutMs
-  )) as GraphqlResponse<T>
-  if (!body.data) throw new Error(body.errors?.[0]?.message ?? 'empty GraphQL response')
-  return body.data
 }

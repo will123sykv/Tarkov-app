@@ -20,6 +20,7 @@ import {
   type QuestProgress
 } from '../../shared/questProgress'
 import type { Quest } from '../../shared/questTypes'
+import { gameQuestId } from '../../shared/storyIds'
 import type { StoryPin, StoryPins } from '../../shared/storyPlaces'
 import type { GameMode } from '../../shared/types'
 import { readJsonFile, writeJsonFileAtomic } from '../jsonFile'
@@ -52,6 +53,26 @@ interface Saved {
   favourites: Record<GameMode, Favourites>
   /** Crafts put on, timed to say when they're done. Since 1.66.0. */
   crafts: Record<GameMode, CraftTimer[]>
+}
+
+/**
+ * What's saved per quest, with story chapters under the game's ids: 1.74.0 and before could save them
+ * under a made-up one. `merge` joins what's under both.
+ */
+function withGameIds<T>(byQuest: Record<string, T>, merge: (a: T, b: T) => T): Record<string, T> {
+  const result: Record<string, T> = {}
+  for (const [key, value] of Object.entries(byQuest)) {
+    const id = gameQuestId(key)
+    result[id] = id in result ? merge(result[id], value) : value
+  }
+  return result
+}
+
+/** Each step's furthest count. */
+function furthest(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const result = { ...a }
+  for (const [id, n] of Object.entries(b)) result[id] = Math.max(n, result[id] ?? 0)
+  return result
 }
 
 /** Item counts are whole and at least 0; a count of 0 isn't kept. */
@@ -142,7 +163,12 @@ export function createPlayerStore(opts: { file: string; now?: () => number }) {
     return raw?.version === 1
       ? {
           version: 1,
-          progress: { ...base.progress, ...raw.progress },
+          progress: Object.fromEntries(
+            MODES.map((mode) => [
+              mode,
+              withGameIds(raw.progress?.[mode] ?? {}, (a, b) => (b.at > a.at ? b : a))
+            ])
+          ) as Saved['progress'],
           history: { ...base.history, ...raw.history },
           hideout: Object.fromEntries(
             MODES.map((mode) => {
@@ -166,8 +192,10 @@ export function createPlayerStore(opts: { file: string; now?: () => number }) {
               return [mode, hideout]
             })
           ) as Saved['hideout'],
-          objectives: { ...base.objectives, ...raw.objectives },
-          pins: raw.pins ?? {},
+          objectives: Object.fromEntries(
+            MODES.map((mode) => [mode, withGameIds(raw.objectives?.[mode] ?? {}, furthest)])
+          ) as Saved['objectives'],
+          pins: withGameIds(raw.pins ?? {}, (a, b) => ({ ...a, ...b })),
           keys: Object.fromEntries(
             MODES.map((mode) => [
               mode,
@@ -175,7 +203,10 @@ export function createPlayerStore(opts: { file: string; now?: () => number }) {
             ])
           ) as Saved['keys'],
           favourites: Object.fromEntries(
-            MODES.map((mode) => [mode, sanitizeFavourites(raw.favourites?.[mode])])
+            MODES.map((mode) => {
+              const favourites = sanitizeFavourites(raw.favourites?.[mode])
+              return [mode, { ...favourites, quests: [...new Set(favourites.quests.map(gameQuestId))] }]
+            })
           ) as Saved['favourites'],
           crafts: Object.fromEntries(
             MODES.map((mode) => [mode, sanitizeCraftTimers(raw.crafts?.[mode])])
@@ -514,6 +545,8 @@ export function createPlayerStore(opts: { file: string; now?: () => number }) {
           )
           if (seen) continue
           const raids: RaidRecord[] = [e.raid, ...d.history[e.mode].raids]
+          // Newest first whatever order they're read in (an older Logs folder, read after a newer one).
+          raids.sort((a, b) => b.foundAt - a.foundAt)
           d.history[e.mode] = { ...d.history[e.mode], raids: raids.slice(0, MAX_RAIDS) }
           changed.add(e.mode)
         } else {
@@ -527,7 +560,7 @@ export function createPlayerStore(opts: { file: string; now?: () => number }) {
           if (seen) continue
           d.history[e.mode] = {
             ...d.history[e.mode],
-            flea: [record, ...d.history[e.mode].flea].slice(0, MAX_FLEA)
+            flea: [record, ...d.history[e.mode].flea].sort((a, b) => b.t - a.t).slice(0, MAX_FLEA)
           }
           changed.add(e.mode)
         }
